@@ -1,0 +1,75 @@
+--- a/Modules/_ssl.c
++++ b/Modules/_ssl.c
+@@ -591,8 +591,7 @@
+     self->handshake_done = 0;
+     Py_INCREF(sslctx);
+ 
+-    /* Make sure the SSL error state is initialized */
+-    (void) ERR_get_state();
++    /* ERR_get_state() was removed. Clearing the queue is enough. */
+     ERR_clear_error();
+ 
+     PySSL_BEGIN_ALLOW_THREADS
+@@ -1028,7 +1027,7 @@
+                     goto fail;
+                 }
+                 PyTuple_SET_ITEM(t, 0, v);
+-                v = PyString_FromStringAndSize((char *)ASN1_STRING_data(as),
++                v = PyString_FromStringAndSize((char *)ASN1_STRING_get0_data(as),
+                                                ASN1_STRING_length(as));
+                 if (v == NULL) {
+                     Py_DECREF(t);
+@@ -2189,24 +2188,21 @@
+         return NULL;
+ 
+     PySSL_BEGIN_ALLOW_THREADS
+-    if (proto_version == PY_SSL_VERSION_TLS1)
+-        ctx = SSL_CTX_new(TLSv1_method());
++    if (proto_version == PY_SSL_VERSION_TLS1
+ #if HAVE_TLSv1_2
+-    else if (proto_version == PY_SSL_VERSION_TLS1_1)
+-        ctx = SSL_CTX_new(TLSv1_1_method());
+-    else if (proto_version == PY_SSL_VERSION_TLS1_2)
+-        ctx = SSL_CTX_new(TLSv1_2_method());
++        || proto_version == PY_SSL_VERSION_TLS1_1
++        || proto_version == PY_SSL_VERSION_TLS1_2
+ #endif
++        || proto_version == PY_SSL_VERSION_TLS)
++        ctx = SSL_CTX_new(TLS_method());
+ #ifndef OPENSSL_NO_SSL3
+     else if (proto_version == PY_SSL_VERSION_SSL3)
+-        ctx = SSL_CTX_new(SSLv3_method());
++        proto_version = -1; /* SSLv3_method() was removed */
+ #endif
+ #ifndef OPENSSL_NO_SSL2
+     else if (proto_version == PY_SSL_VERSION_SSL2)
+-        ctx = SSL_CTX_new(SSLv2_method());
++        proto_version = -1;
+ #endif
+-    else if (proto_version == PY_SSL_VERSION_TLS)
+-        ctx = SSL_CTX_new(TLS_method());
+     else
+         proto_version = -1;
+     PySSL_END_ALLOW_THREADS
+@@ -2228,6 +2224,21 @@
+         return NULL;
+     }
+     self->ctx = ctx;
++#if OPENSSL_VERSION_NUMBER >= 0x10100000L
++    if (proto_version == PY_SSL_VERSION_TLS1) {
++        SSL_CTX_set_min_proto_version(ctx, TLS1_VERSION);
++        SSL_CTX_set_max_proto_version(ctx, TLS1_VERSION);
++    }
++#if HAVE_TLSv1_2
++    else if (proto_version == PY_SSL_VERSION_TLS1_1) {
++        SSL_CTX_set_min_proto_version(ctx, TLS1_1_VERSION);
++        SSL_CTX_set_max_proto_version(ctx, TLS1_1_VERSION);
++    } else if (proto_version == PY_SSL_VERSION_TLS1_2) {
++        SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION);
++        SSL_CTX_set_max_proto_version(ctx, TLS1_2_VERSION);
++    }
++#endif
++#endif
+ #if HAVE_NPN
+     self->npn_protocols = NULL;
+ #endif

@@ -88,6 +88,7 @@ Patch34:	python-2.7.11-rpath_opt.patch
 # (tpg) Squashed patch from ClearLinux
 Patch36:	python-2.7.14-clearlinux-opt.patch
 Patch37:	python-2.7.14-modules-config.patch
+Patch38:	python-2.7.18-openssl4.patch
 
 BuildRequires:	autoconf
 BuildRequires:	automake
@@ -227,31 +228,32 @@ This is only useful to test Python itself.
 
 %prep
 %setup -qn Python-%{version}
-%patch0 -p1
-%patch1 -p1
+%patch 0 -p1
+%patch 1 -p1
 
 # lib64
-%patch4 -p1 -b .lib64
+%patch 4 -p1 -b .lib64
 
 #disable buggy getaddr check
-%patch6 -p1
+%patch 6 -p1
 
 # add mandriva to the list of supported distribution
-%patch10 -p0
+%patch 10 -p0
 # must fix tararchive first..
 #patch14 -p1 .xz~
 
-%patch16 -p1 -b .plural-fix
+%patch 16 -p1 -b .plural-fix
 
-%patch23 -p1
-%patch24 -p1 -b .db5~
-%patch25 -p1 -b .arch
-%patch26 -p1 -b .db5-2
-%patch32 -p1
-%patch33 -p1
-%patch34 -p1
-%patch36 -p1
-%patch37 -p1 -b .0037~
+%patch 23 -p1
+%patch 24 -p1 -b .db5~
+%patch 25 -p1 -b .arch
+%patch 26 -p1 -b .db5-2
+%patch 32 -p1
+%patch 33 -p1
+%patch 34 -p1
+%patch 36 -p1
+%patch 37 -p1 -b .0037~
+%patch 38 -p1
 
 %if "%_lib" != "lib"
 sed -i -e 's,^LIB=.*,LIB=%_lib,' Makefile.pre.in
