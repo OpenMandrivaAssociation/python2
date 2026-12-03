@@ -290,7 +290,8 @@ cat > Modules/Setup.local << EOF
 linuxaudiodev linuxaudiodev.c
 EOF
 
-export OPT="%{optflags} -D_GNU_SOURCE -fPIC -fwrapv"
+# C23 makes bool, true, and false keywords. Python 2.7 still typedefs them.
+export OPT="%{optflags} -std=gnu17 -D_GNU_SOURCE -fPIC -fwrapv"
 export CCSHARED="-fno-PIE -fPIC"
 export CPPFLAGS="$(pkg-config --libs-only-l libffi)"
 export LINKCC=%{__cc}

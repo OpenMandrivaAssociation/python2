@@ -1,5 +1,5 @@
---- a/Modules/_ssl.c
-+++ b/Modules/_ssl.c
+--- a/Modules/_ssl.c	2026-12-03 10:03:24.628606012 +0100
++++ b/Modules/_ssl.c	2026-12-03 10:03:24.632682955 +0100
 @@ -591,8 +591,7 @@
      self->handshake_done = 0;
      Py_INCREF(sslctx);
@@ -10,16 +10,64 @@
      ERR_clear_error();
  
      PySSL_BEGIN_ALLOW_THREADS
-@@ -1028,7 +1027,7 @@
+@@ -956,18 +955,18 @@
+             goto fail;
+         }
+ 
+-        p = X509_EXTENSION_get_data(ext)->data;
++        p = ASN1_STRING_get0_data(X509_EXTENSION_get_data(ext));
+         if (method->it)
+             names = (GENERAL_NAMES*)
+               (ASN1_item_d2i(NULL,
+                              &p,
+-                             X509_EXTENSION_get_data(ext)->length,
++                             (long)ASN1_STRING_get_length(X509_EXTENSION_get_data(ext)),
+                              ASN1_ITEM_ptr(method->it)));
+         else
+             names = (GENERAL_NAMES*)
+               (method->d2i(NULL,
+                            &p,
+-                           X509_EXTENSION_get_data(ext)->length));
++                           (long)ASN1_STRING_get_length(X509_EXTENSION_get_data(ext))));
+ 
+         for(j = 0; j < sk_GENERAL_NAME_num(names); j++) {
+             /* get a rendering of each name in the set of names */
+@@ -1028,8 +1027,8 @@
                      goto fail;
                  }
                  PyTuple_SET_ITEM(t, 0, v);
 -                v = PyString_FromStringAndSize((char *)ASN1_STRING_data(as),
+-                                               ASN1_STRING_length(as));
 +                v = PyString_FromStringAndSize((char *)ASN1_STRING_get0_data(as),
-                                                ASN1_STRING_length(as));
++                                               (Py_ssize_t)ASN1_STRING_get_length(as));
                  if (v == NULL) {
                      Py_DECREF(t);
-@@ -2189,24 +2188,21 @@
+                     goto fail;
+@@ -1173,8 +1172,9 @@
+             continue;
+         }
+         uri = ad->location->d.uniformResourceIdentifier;
+-        ostr = PyUnicode_FromStringAndSize((char *)uri->data,
+-                                           uri->length);
++        ostr = PyUnicode_FromStringAndSize(
++                (char *)ASN1_STRING_get0_data(uri),
++                (Py_ssize_t)ASN1_STRING_get_length(uri));
+         if (ostr == NULL) {
+             goto fail;
+         }
+@@ -1240,8 +1240,9 @@
+                 continue;
+             }
+             uri = gn->d.uniformResourceIdentifier;
+-            ouri = PyUnicode_FromStringAndSize((char *)uri->data,
+-                                               uri->length);
++            ouri = PyUnicode_FromStringAndSize(
++                    (char *)ASN1_STRING_get0_data(uri),
++                    (Py_ssize_t)ASN1_STRING_get_length(uri));
+             if (ouri == NULL)
+                 goto done;
+ 
+@@ -2189,24 +2190,21 @@
          return NULL;
  
      PySSL_BEGIN_ALLOW_THREADS
@@ -51,7 +99,7 @@
      else
          proto_version = -1;
      PySSL_END_ALLOW_THREADS
-@@ -2228,6 +2224,21 @@
+@@ -2228,6 +2226,21 @@
          return NULL;
      }
      self->ctx = ctx;
