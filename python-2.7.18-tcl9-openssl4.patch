@@ -1,0 +1,194 @@
+--- a/setup.py
++++ b/setup.py
+@@ -885,6 +885,9 @@
+         openssl_ver = 0
+         openssl_ver_re = re.compile(
+             '^\s*#\s*define\s+OPENSSL_VERSION_NUMBER\s+(0x[0-9a-fA-F]+)' )
++        # OpenSSL 3+ builds OPENSSL_VERSION_NUMBER from this macro.
++        openssl_major_re = re.compile(
++            '^\s*#\s*define\s+OPENSSL_VERSION_MAJOR\s+([0-9]+)' )
+ 
+         # look for the openssl version header on the compiler search path.
+         opensslv_h = find_file('openssl/opensslv.h', [],
+@@ -899,6 +902,12 @@
+                     m = openssl_ver_re.match(line)
+                     if m:
+                         openssl_ver = eval(m.group(1))
++                        break
++                    m = openssl_major_re.match(line)
++                    if m and openssl_ver == 0:
++                        major = int(m.group(1))
++                        if major >= 3:
++                            openssl_ver = major << 28
+             except IOError, msg:
+                 print "IOError while reading opensshv.h:", msg
+                 pass
+@@ -1932,6 +1941,38 @@
+             self.detect_tkinter_darwin(inc_dirs, lib_dirs)):
+             return
+ 
++        # Tcl 9 names the libraries tcl9.0 and tcl9tk9.0. The 8.x search
++        # below never finds them. pkg-config does.
++        if host_platform != 'darwin':
++            pc_cflags = pc_libs = None
++            try:
++                import subprocess
++                pc_cflags = subprocess.check_output(
++                    ['pkg-config', '--cflags', 'tk'],
++                    stderr=subprocess.STDOUT).split()
++                pc_libs = subprocess.check_output(
++                    ['pkg-config', '--libs', 'tk'],
++                    stderr=subprocess.STDOUT).split()
++            except Exception:
++                pc_cflags = pc_libs = None
++            if pc_libs:
++                tcl_includes = find_file('tcl.h', inc_dirs, ['/usr/include'])
++                tk_includes = find_file('tk.h', inc_dirs, ['/usr/include'])
++                # [] means the header is already on the standard search path.
++                if tcl_includes is not None and tk_includes is not None:
++                    include_dirs = []
++                    for d in tcl_includes + tk_includes:
++                        if d not in include_dirs:
++                            include_dirs.append(d)
++                    ext = Extension('_tkinter', ['_tkinter.c', 'tkappinit.c'],
++                                    define_macros=[('WITH_APPINIT', 1)],
++                                    include_dirs = include_dirs,
++                                    extra_compile_args = pc_cflags,
++                                    extra_link_args = pc_libs,
++                                    )
++                    self.extensions.append(ext)
++                    return
++
+         # Assume we haven't found any of the libraries or include files
+         # The versions with dots are used on Unix, and the versions without
+         # dots on Windows, for detection by cygwin.
+--- a/Modules/_tkinter.c
++++ b/Modules/_tkinter.c
+@@ -92,7 +92,9 @@
+    Tcl_Unichar. This is also ok as long as Python uses UCS-4,
+    as well.
+ */
+-#if TCL_UTF_MAX != 3 && !(defined(Py_UNICODE_WIDE) && TCL_UTF_MAX==6)
++/* Tcl 8: TCL_UTF_MAX 3, 2-byte Tcl_UniChar. Tcl 9: TCL_UTF_MAX 4,
++   4-byte Tcl_UniChar, same width as a UCS-4 Py_UNICODE. */
++#if TCL_UTF_MAX != 3 && TCL_UTF_MAX != 4 && !(defined(Py_UNICODE_WIDE) && TCL_UTF_MAX==6)
+ #error "unsupported Tcl configuration"
+ #endif
+ 
+@@ -532,7 +534,7 @@
+ static PyObject *
+ Split(char *list)
+ {
+-    int argc;
++    Tcl_Size argc;
+     char **argv;
+     PyObject *v;
+ 
+@@ -615,7 +617,7 @@
+         /* Fall through, returning arg. */
+     }
+     else if (PyString_Check(arg)) {
+-        int argc;
++        Tcl_Size argc;
+         char **argv;
+         char *list = PyString_AsString(arg);
+ 
+@@ -629,7 +631,7 @@
+         /* Fall through, returning arg. */
+     }
+     else if (PyUnicode_Check(arg)) {
+-        int argc;
++        Tcl_Size argc;
+         char **argv;
+         char *list;
+         PyObject *s = PyUnicode_AsUTF8String(arg);
+@@ -918,7 +920,7 @@
+ PyTclObject_string(PyTclObject *self, void *ignored)
+ {
+     if (!self->string) {
+-        int len;
++        Tcl_Size len;
+         char *s = Tcl_GetStringFromObj(self->value, &len);
+         self->string = fromTclStringAndSize(s, len);
+         if (!self->string)
+@@ -935,7 +937,7 @@
+ PyTclObject_unicode(PyTclObject *self, void *ignored)
+ {
+     char *s;
+-    int len;
++    Tcl_Size len;
+     if (self->string && PyUnicode_Check(self->string)) {
+         Py_INCREF(self->string);
+         return self->string;
+@@ -1306,7 +1308,7 @@
+     }
+ 
+     if (value->typePtr == app->ByteArrayType) {
+-        int size;
++        Tcl_Size size;
+         char *data = (char*)Tcl_GetByteArrayFromObj(value, &size);
+         return PyString_FromStringAndSize(data, size);
+     }
+@@ -1344,7 +1346,7 @@
+ #endif
+ 
+     if (value->typePtr == app->ListType) {
+-        int size;
++        Tcl_Size size;
+         int i, status;
+         PyObject *elem;
+         Tcl_Obj *tcl_elem;
+@@ -1522,7 +1524,7 @@
+         res = FromObj((PyObject*)self, value);
+         Tcl_DecrRefCount(value);
+     } else {
+-        int len;
++        Tcl_Size len;
+         const char *s = Tcl_GetStringFromObj(value, &len);
+         res = fromTclStringAndSize(s, len);
+     }
+@@ -2028,7 +2030,7 @@
+             res = FromObj(self, tres);
+         }
+         else {
+-            int len;
++            Tcl_Size len;
+             char *s = Tcl_GetStringFromObj(tres, &len);
+             res = PyString_FromStringAndSize(s, len);
+         }
+@@ -2296,7 +2298,7 @@
+ Tkapp_SplitList(PyObject *self, PyObject *args)
+ {
+     char *list;
+-    int argc;
++    Tcl_Size argc;
+     char **argv;
+     PyObject *arg, *v;
+     int i;
+@@ -2304,7 +2306,7 @@
+     if (!PyArg_ParseTuple(args, "O:splitlist", &arg))
+         return NULL;
+     if (PyTclObject_Check(arg)) {
+-        int objc;
++        Tcl_Size objc;
+         Tcl_Obj **objv;
+         if (Tcl_ListObjGetElements(Tkapp_Interp(self),
+                                    ((PyTclObject*)arg)->value,
+@@ -2369,7 +2371,7 @@
+         return NULL;
+     if (PyTclObject_Check(arg)) {
+         Tcl_Obj *value = ((PyTclObject*)arg)->value;
+-        int objc;
++        Tcl_Size objc;
+         Tcl_Obj **objv;
+         int i;
+         if (Tcl_ListObjGetElements(Tkapp_Interp(self), value,
+@@ -2443,7 +2445,7 @@
+  * function or method.
+  */
+ static int
+-PythonCmd(ClientData clientData, Tcl_Interp *interp, int argc, char *argv[])
++PythonCmd(ClientData clientData, Tcl_Interp *interp, int argc, const char *argv[])
+ {
+     PythonCmd_ClientData *data = (PythonCmd_ClientData *)clientData;
+     PyObject *func, *arg, *res;
