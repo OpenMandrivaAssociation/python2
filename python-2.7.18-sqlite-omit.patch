@@ -1,0 +1,92 @@
+--- a/Modules/_sqlite/module.c
++++ b/Modules/_sqlite/module.c
+@@ -29,7 +29,9 @@
+ #include "microprotocols.h"
+ #include "row.h"
+ 
+-#if SQLITE_VERSION_NUMBER >= 3003003
++/* libsqlite is built with SQLITE_OMIT_SHARED_CACHE. The header still
++   declares sqlite3_enable_shared_cache, but that symbol is not exported. */
++#if 0
+ #define HAVE_SHARED_CACHE
+ #endif
+ 
+--- a/Modules/_sqlite/statement.c
++++ b/Modules/_sqlite/statement.c
+@@ -328,7 +328,7 @@
+     }
+ }
+ 
+-int pysqlite_statement_recompile(pysqlite_Statement* self, PyObject* params)
++int pysqlite_statement_recompile(pysqlite_Statement* self, PyObject* params, int allow_8bit_chars)
+ {
+     const char* tail;
+     int rc;
+@@ -346,23 +346,17 @@
+     Py_END_ALLOW_THREADS
+ 
+     if (rc == SQLITE_OK) {
+-        /* The efficient sqlite3_transfer_bindings is only available in SQLite
+-         * version 3.2.2 or later. For older SQLite releases, that might not
+-         * even define SQLITE_VERSION_NUMBER, we do it the manual way.
+-         */
+-        #ifdef SQLITE_VERSION_NUMBER
+-        #if SQLITE_VERSION_NUMBER >= 3002002
+-        /* The check for the number of parameters is necessary to not trigger a
+-         * bug in certain SQLite versions (experienced in 3.2.8 and 3.3.4). */
+-        if (sqlite3_bind_parameter_count(self->st) > 0) {
+-            (void)sqlite3_transfer_bindings(self->st, new_st);
++        /* sqlite3_transfer_bindings is omitted (SQLITE_OMIT_DEPRECATED).
++           Bind the original parameters onto the new statement. */
++        sqlite3_stmt *old_st = self->st;
++        self->st = new_st;
++        pysqlite_statement_bind_parameters(self, params, allow_8bit_chars);
++        self->st = old_st;
++        if (PyErr_Occurred()) {
++            (void)sqlite3_finalize(new_st);
++            return SQLITE_ERROR;
+         }
+-        #endif
+-        #else
+-        statement_bind_parameters(self, params);
+-        #endif
+-
+-        (void)sqlite3_finalize(self->st);
++        (void)sqlite3_finalize(old_st);
+         self->st = new_st;
+     }
+ 
+--- a/Modules/_sqlite/statement.h
++++ b/Modules/_sqlite/statement.h
+@@ -49,7 +49,7 @@
+ int pysqlite_statement_bind_parameter(pysqlite_Statement* self, int pos, PyObject* parameter, int allow_8bit_chars);
+ void pysqlite_statement_bind_parameters(pysqlite_Statement* self, PyObject* parameters, int allow_8bit_chars);
+ 
+-int pysqlite_statement_recompile(pysqlite_Statement* self, PyObject* parameters);
++int pysqlite_statement_recompile(pysqlite_Statement* self, PyObject* parameters, int allow_8bit_chars);
+ int pysqlite_statement_finalize(pysqlite_Statement* self);
+ int pysqlite_statement_reset(pysqlite_Statement* self);
+ void pysqlite_statement_mark_dirty(pysqlite_Statement* self);
+--- a/Modules/_sqlite/cursor.c
++++ b/Modules/_sqlite/cursor.c
+@@ -643,13 +643,16 @@
+             if (rc == SQLITE_SCHEMA) {
+                 /* If this was a result of the schema changing, let's try
+                    again. */
+-                rc = pysqlite_statement_recompile(self->statement, parameters);
++                rc = pysqlite_statement_recompile(self->statement, parameters, allow_8bit_chars);
+                 if (rc == SQLITE_OK) {
+                     continue;
+                 } else {
+-                    /* If the database gave us an error, promote it to Python. */
+-                    (void)pysqlite_statement_reset(self->statement);
+-                    _pysqlite_seterror(self->connection->db, NULL);
++                    /* If the database gave us an error, promote it to Python.
++                       A bind failure already set an exception. */
++                    if (!PyErr_Occurred()) {
++                        (void)pysqlite_statement_reset(self->statement);
++                        _pysqlite_seterror(self->connection->db, NULL);
++                    }
+                     goto error;
+                 }
+             } else {

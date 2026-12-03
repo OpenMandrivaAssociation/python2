@@ -91,6 +91,8 @@ Patch37:	python-2.7.14-modules-config.patch
 Patch38:	python-2.7.18-openssl4.patch
 # Tcl 9 uses Tcl_Size. OpenSSL 4's version macro is not a 0x literal.
 Patch39:	python-2.7.18-tcl9-openssl4.patch
+# libsqlite omits the shared-cache and deprecated entry points.
+Patch40:	python-2.7.18-sqlite-omit.patch
 
 BuildRequires:	autoconf
 BuildRequires:	automake
@@ -256,6 +258,7 @@ This is only useful to test Python itself.
 %patch 37 -p1 -b .0037~
 %patch 38 -p1
 %patch 39 -p1
+%patch 40 -p1
 
 %if "%_lib" != "lib"
 sed -i -e 's,^LIB=.*,LIB=%_lib,' Makefile.pre.in
